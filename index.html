@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Draft Board</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; }
+        .card { border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .picked { background-color: #e9ecef; opacity: 0.6; pointer-events: none; }
+        .current-turn { border: 3px solid #0d6efd; transform: scale(1.02); }
+        .roster-card { min-height: 150px; }
+        .nav-pills .nav-link.active { background-color: #0d6efd; }
+    </style>
+</head>
+<body>
+
+<nav class="navbar navbar-dark bg-dark mb-4">
+    <div class="container">
+        <span class="navbar-brand mb-0 h1">🏆 Player Drafting System</span>
+        <button class="btn btn-outline-danger btn-sm" onclick="resetAllData()">Reset All Data</button>
+    </div>
+</nav>
+
+<div class="container">
+    <!-- Navigation Tabs -->
+    <ul class="nav nav-pills mb-4 justify-content-center" id="pills-tab" role="tablist">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#setup">1. Setup</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#settings">2. Settings</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#draft">3. Live Draft</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#rosters">4. Team Rosters</button></li>
+    </ul>
+
+    <div class="tab-content">
+        <!-- SETUP TAB -->
+        <div class="tab-pane fade show active" id="setup">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="card p-4 mb-4">
+                        <h5>Add Captains (Teams)</h5>
+                        <div class="input-group mb-3">
+                            <input type="text" id="captainName" class="form-control" placeholder="Captain Name">
+                            <button class="btn btn-primary" onclick="addCaptain()">Add</button>
+                        </div>
+                        <ul id="captainList" class="list-group"></ul>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card p-4 mb-4">
+                        <h5>Add Players</h5>
+                        <div class="input-group mb-3">
+                            <input type="text" id="playerName" class="form-control" placeholder="Player Name">
+                            <button class="btn btn-success" onclick="addPlayer()">Add</button>
+                        </div>
+                        <ul id="playerList" class="list-group"></ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SETTINGS TAB -->
+        <div class="tab-pane fade" id="settings">
+            <div class="card p-4 mx-auto" style="max-width: 500px;">
+                <h5>Draft Configuration</h5>
+                <div class="mb-3">
+                    <label class="form-label">Draft Style</label>
+                    <select id="draftStyle" class="form-select">
+                        <option value="snake">Snake Draft (1-2-3, 3-2-1)</option>
+                        <option value="linear">Linear Draft (1-2-3, 1-2-3)</option>
+                    </select>
+                </div>
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" id="useMoney">
+                    <label class="form-check-label">Enable Budget/Money Draft</label>
+                </div>
+                <div id="budgetInput" class="mb-3 d-none">
+                    <label class="form-label">Starting Budget per Team ($)</label>
+                    <input type="number" id="startBudget" class="form-control" value="100">
+                </div>
+                <button class="btn btn-dark w-100" onclick="saveSettings()">Save & Initialize Draft</button>
+            </div>
+        </div>
+
+        <!-- DRAFT TAB -->
+        <div class="tab-pane fade" id="draft">
+            <div class="row">
+                <!-- Turn Indicator -->
+                <div class="col-12 mb-4">
+                    <div id="statusAlert" class="alert alert-info text-center h4">
+                        Setup the draft to begin!
+                    </div>
+                </div>
+                <!-- Player Pool -->
+                <div class="col-md-8">
+                    <h5>Available Players</h5>
+                    <div id="draftPool" class="row row-cols-1 row-cols-md-3 g-3"></div>
+                </div>
+                <!-- Current Order -->
+                <div class="col-md-4">
+                    <h5>Draft Order</h5>
+                    <div id="orderList" class="list-group"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ROSTERS TAB -->
+        <div class="tab-pane fade" id="rosters">
+            <div id="rosterDisplay" class="row row-cols-1 row-cols-md-3 g-4"></div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    // --- Data Model ---
+    let state = {
+        captains: [], // {id, name, budget, players: []}
+        players: [],  // {id, name, picked: false}
+        settings: { style: 'snake', useMoney: false, startBudget: 100 },
+        currentTurnIndex: 0,
+        round: 1,
+        draftOrder: [], // Array of captain IDs
+        isDraftActive: false
+    };
+
+    // --- Core Logic ---
+    function init() {
+        const saved = localStorage.getItem('draftData');
+        if (saved) state = JSON.parse(saved);
+        renderAll();
+    }
+
+    function save() {
+        localStorage.setItem('draftData', JSON.stringify(state));
+    }
+
+    function addCaptain() {
+        const name = document.getElementById('captainName').value.trim();
+        if (!name) return;
+        state.captains.push({ id: Date.now(), name, budget: state.settings.startBudget, players: [] });
+        document.getElementById('captainName').value = '';
+        save();
+        renderAll();
+    }
+
+    function addPlayer() {
+        const name = document.getElementById('playerName').value.trim();
+        if (!name) return;
+        state.players.push({ id: Date.now(), name, picked: false });
+        document.getElementById('playerName').value = '';
+        save();
+        renderAll();
+    }
+
+    function saveSettings() {
+        state.settings.style = document.getElementById('draftStyle').value;
+        state.settings.useMoney = document.getElementById('useMoney').checked;
+        state.settings.startBudget = parseInt(document.getElementById('startBudget').value) || 100;
+        
+        // Reset budgets
+        state.captains.forEach(c => c.budget = state.settings.startBudget);
+        
+        if (state.captains.length < 2) {
+            alert("Need at least 2 captains to start.");
+            return;
+        }
+
+        generateDraftOrder();
+        state.isDraftActive = true;
+        state.currentTurnIndex = 0;
+        state.round = 1;
+        
+        save();
+        renderAll();
+        alert("Draft Initialized! Go to 'Live Draft' tab.");
+    }
+
+    function generateDraftOrder() {
+        // Base order is the order captains were added
+        state.draftOrder = state.captains.map(c => c.id);
+    }
+
+    function getActiveCaptainId() {
+        const order = [...state.draftOrder];
+        const numTeams = order.length;
+        const indexInRound = state.currentTurnIndex % numTeams;
+        const currentRound = Math.floor(state.currentTurnIndex / numTeams) + 1;
+
+        if (state.settings.style === 'snake' && currentRound % 2 === 0) {
+            return order[numTeams - 1 - indexInRound];
+        }
+        return order[indexInRound];
+    }
+
+    function pickPlayer(playerId) {
+        if (!state.isDraftActive) return;
+        
+        const captainId = getActiveCaptainId();
+        const captain = state.captains.find(c => c.id === captainId);
+        const player = state.players.find(p => p.id === playerId);
+        
+        let cost = 0;
+        if (state.settings.useMoney) {
+            const input = prompt(`Enter price for ${player.name}:`, "1");
+            cost = parseInt(input);
+            if (isNaN(cost) || cost < 0) return;
+            if (cost > captain.budget) {
+                alert("Insufficient budget!");
+                return;
+            }
+        }
+
+        player.picked = true;
+        captain.players.push({ ...player, cost });
+        captain.budget -= cost;
+        state.currentTurnIndex++;
+        
+        save();
+        renderAll();
+    }
+
+    // --- Rendering ---
+    function renderAll() {
+        renderLists();
+        renderDraftBoard();
+        renderRosters();
+        
+        // Toggle budget visibility in settings
+        document.getElementById('budgetInput').classList.toggle('d-none', !document.getElementById('useMoney').checked);
+    }
+
+    function renderLists() {
+        const capList = document.getElementById('captainList');
+        capList.innerHTML = state.captains.map(c => `
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+                ${c.name} ${state.settings.useMoney ? `($${c.budget})` : ''}
+                <button class="btn btn-sm btn-outline-danger" onclick="removeCaptain(${c.id})">×</button>
+            </li>
+        `).join('');
+
+        const plyList = document.getElementById('playerList');
+        plyList.innerHTML = state.players.map(p => `
+            <li class="list-group-item d-flex justify-content-between align-items-center ${p.picked ? 'text-decoration-line-through' : ''}">
+                ${p.name}
+                <button class="btn btn-sm btn-outline-danger" onclick="removePlayer(${p.id})">×</button>
+            </li>
+        `).join('');
+    }
+
+    function renderDraftBoard() {
+        const pool = document.getElementById('draftPool');
+        const status = document.getElementById('statusAlert');
+        const orderList = document.getElementById('orderList');
+
+        if (!state.isDraftActive) {
+            pool.innerHTML = '<p class="text-muted">Complete setup to see players.</p>';
+            return;
+        }
+
+        const activeCapId = getActiveCaptainId();
+        const activeCap = state.captains.find(c => c.id === activeCapId);
+        status.innerText = `Current Turn: ${activeCap.name} ${state.settings.useMoney ? `(Budget: $${activeCap.budget})` : ''}`;
+
+        pool.innerHTML = state.players.map(p => `
+            <div class="col">
+                <div class="card h-100 p-2 text-center ${p.picked ? 'picked' : ''}">
+                    <h6>${p.name}</h6>
+                    <button class="btn btn-sm btn-primary" onclick="pickPlayer(${p.id})" ${p.picked ? 'disabled' : ''}>Pick</button>
+                </div>
+            </div>
+        `).join('');
+
+        // Simple Order List
+        orderList.innerHTML = state.draftOrder.map(id => {
+            const cap = state.captains.find(c => c.id === id);
+            const isActive = (id === activeCapId);
+            return `<div class="list-group-item ${isActive ? 'active' : ''}">${cap.name}</div>`;
+        }).join('');
+    }
+
+    function renderRosters() {
+        const container = document.getElementById('rosterDisplay');
+        container.innerHTML = state.captains.map(c => `
+            <div class="col">
+                <div class="card roster-card p-3">
+                    <h5 class="border-bottom pb-2">${c.name} ${state.settings.useMoney ? `<span class="float-end text-success">$${c.budget}</span>` : ''}</h5>
+                    <ul class="list-unstyled">
+                        ${c.players.length ? c.players.map(p => `<li>• ${p.name} ${state.settings.useMoney ? `($${p.cost})` : ''}</li>`).join('') : '<li class="text-muted">No picks yet</li>'}
+                    </ul>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function removeCaptain(id) {
+        state.captains = state.captains.filter(c => c.id !== id);
+        save(); renderAll();
+    }
+
+    function removePlayer(id) {
+        state.players = state.players.filter(p => p.id !== id);
+        save(); renderAll();
+    }
+
+    function resetAllData() {
+        if (confirm("Reset everything? This cannot be undone.")) {
+            localStorage.removeItem('draftData');
+            location.reload();
+        }
+    }
+
+    // Handle Checkbox Change for UI
+    document.getElementById('useMoney').addEventListener('change', (e) => {
+        document.getElementById('budgetInput').classList.toggle('d-none', !e.target.checked);
+    });
+
+    // Start
+    init();
+</script>
+</body>
+</html>
